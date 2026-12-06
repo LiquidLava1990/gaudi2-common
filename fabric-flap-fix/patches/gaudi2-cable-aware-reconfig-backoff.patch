@@ -1,0 +1,58 @@
+--- a/drivers/net/ethernet/intel/hbl_cn/gaudi2/gaudi2_cn_phy.c
++++ b/drivers/net/ethernet/intel/hbl_cn/gaudi2/gaudi2_cn_phy.c
+@@ -2374,15 +2374,43 @@
+ 	return 0;
+ }
+ 
++/* CABLE-AWARE FLAP FIX (gaudi2): bound reconfig of a DOWN EXTERNAL (scale-out) port. Allow a short
++ * BURST of reconfigs (so a freshly cabled external trains), then BACK OFF to a slow retry (an
++ * uncabled external stops storming; a NIC plugged in later still auto-trains within the window).
++ */
++#define NIC_FLAPFIX_EXT_RECONFIG_BURST		4
++#define NIC_FLAPFIX_EXT_BACKOFF_MS		(5 * 60 * MSEC_PER_SEC)
++
+ void gaudi2_cn_phy_port_reconfig(struct hbl_cn_port *cn_port)
+ {
+ 	struct hbl_cn_device *hdev = cn_port->hdev;
++	struct gaudi2_cn_port *gaudi2_port = cn_port->cn_specific;
+ 	u32 card_location, port;
+ 	int rc;
+ 
+ 	if (!hdev->dev_flags.phy_config_fw)
+ 		return;
+ 
++	/* An UNCABLED external port can never train; stock gaudi2 reconfigs a down port every ~5s
++	 * forever (gaudi3 backs off, gaudi2 does not), and each reconfig PHY-resets the port ->
++	 * toggles its macro-mate INTERNAL port via port_9_reinit (HW bug SW-42306) -> port-9 flap
++	 * storm that collapses TP=8 serving + risks the CN/IB EQ-ISR crash. For a DOWN EXTERNAL
++	 * port: allow a bounded burst of reconfigs, then throttle to NIC_FLAPFIX_EXT_BACKOFF_MS.
++	 * Internal ports (eth_enable=false) and trained externals (pcs_link=true) reset the throttle
++	 * and are untouched; initial bring-up does not pass through here, so cabled-at-boot trains.
++	 */
++	if (cn_port->eth_enable && !cn_port->pcs_link) {
++		if (gaudi2_port->flapfix_ext_down_reconfigs < NIC_FLAPFIX_EXT_RECONFIG_BURST)
++			gaudi2_port->flapfix_ext_down_reconfigs++;
++		else if (ktime_before(ktime_get(), gaudi2_port->flapfix_ext_next_reconfig_ts))
++			return;
++
++		gaudi2_port->flapfix_ext_next_reconfig_ts =
++			ktime_add_ms(ktime_get(), NIC_FLAPFIX_EXT_BACKOFF_MS);
++	} else {
++		gaudi2_port->flapfix_ext_down_reconfigs = 0;
++	}
++
+ 	card_location = hdev->card_location;
+ 	port = cn_port->port;
+ 
+--- a/drivers/net/ethernet/intel/hbl_cn/gaudi2/gaudi2_cn.h
++++ b/drivers/net/ethernet/intel/hbl_cn/gaudi2/gaudi2_cn.h
+@@ -346,6 +346,9 @@
+ 	u8 initial_tx_taps_cfg;
+ 	u8 tx_taps_cfg;
+ 	u8 tx_taps_modified;
++	/* CABLE-AWARE FLAP FIX: throttle reconfig of a down EXTERNAL (scale-out) port */
++	ktime_t flapfix_ext_next_reconfig_ts;
++	u32 flapfix_ext_down_reconfigs;
+ };
+ 
+ /**
