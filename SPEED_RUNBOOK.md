@@ -2,7 +2,7 @@
 Big quantized model (Qwen3.5-397B-A17B-int4). Baseline TP=8 = 4.3 tok/s; free wins (live) = 5.8 tok/s.
 Realistic 397B single-stream ceiling after ALL software fixes ≈ 7-12 tok/s (NVIDIA 50-100 needs MTP = dead on hybrids).
 RULE: always stop the model with `./stop.sh` (safe_stop) — NEVER `docker rm -f` (affinity deadlock).
-[C]=Claude builds it then you run the test line · [you]=copy-paste
+[B]=Builder prepares it then you run the test line · [you]=copy-paste
 
 ## PHASE 0 — free wins  ✅ DONE (live in the running container)
 TP=4 + --max-num-seqs 8 + RUNTIME_SCALE_PATCHING=0 + MAX_EXPERTS_PER_SLICE=64  →  4.3 → 5.8 tok/s.
@@ -17,7 +17,7 @@ cd $HOME/AI && sudo systemctl stop vllm-flagship 2>/dev/null; ./stop.sh
 cat /sys/class/accel/accel*/device/preboot_btl_ver | sort -u                       # expect 1.14.0-fw-48.0.1
 for d in /sys/class/infiniband/hbl_*; do echo "$(basename $d) p10=$(cat $d/ports/10/hw_counters/pcs_link_toggles)"; done
 
-# 3. BEFORE fabric benchmark (so we MEASURE what the flash buys) — exact cmd from Claude when model is down
+# 3. BEFORE fabric benchmark (so we MEASURE what the flash buys) — exact cmd when model is down
 #    [C] hccl_demo all_reduce nranks=8 (small-msg latency + 256MB busbw)  -> record GB/s + us
 
 # 4. free the cards (hl-fw-loader needs the driver detached; confirm via --help)
@@ -43,6 +43,6 @@ for d in /sys/class/infiniband/hbl_*; do echo "$(basename $d) p10=$(cat $d/ports
 2d [C] routed-gather MoE op in hpu-moe-ext — dequant only the ~10 routed experts (30,720 → ~600/token),
        bit-exact vs current op (keep zero=8 GPTQ fix), tested off the live box
 
-## PHASE 3 — GLM-5.1  [Claude · after Phase 1-2 done + tested]
+## PHASE 3 — GLM-5.1  [Builder · after Phase 1-2 done + tested]
 cd $HOME/AI && USE_DSA=1 RESTART_POLICY=no ./serve.sh glm51ar    # AutoRound int4 MoE + DSA plugin, TP=8
 #  -> wait for warmup; coherence check; confirm DSA gate serves; bind Tailscale + api-key.

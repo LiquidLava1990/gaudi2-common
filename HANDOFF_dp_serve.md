@@ -1,4 +1,4 @@
-# HANDOFF → other Claude window — wire dp_serve.sh into the throughput sweep
+# HANDOFF → build session — wire dp_serve.sh into the throughput sweep
 
 **Written 2026-06-04 by the session that built `dp_serve.sh`. Read this before editing any bench scripts so we don't clobber each other.**
 
